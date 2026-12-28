@@ -155,31 +155,30 @@ sudo asterisk -rvv
 
 ### Public internet deployment
 
-The app can run on any cloud platform that supports Docker and a managed
-PostgreSQL database. Connect the repository to a Docker web-service host, make
-the service publicly reachable, and enable the host's HTTPS/TLS support. Set
-the health-check path to `/api/health`; the container listens on the platform's
-`PORT`.
+Render is the recommended first deployment target because it can build the
+included Dockerfile, provide HTTPS, and provision PostgreSQL from the included
+`render.yaml`. In Render, create a Blueprint from this GitHub repository, review
+the service/database plan and pricing, then enter the requested credentials.
+After the first deploy, Render provides a public `onrender.com` URL; configure
+a custom domain in Render if desired. The health-check path is `/api/health`.
 
-Configure these environment variables in the hosting provider's secret manager:
+The blueprint generates `FLASK_SECRET_KEY` and prompts for these secrets:
 
-- `FLASK_ENV=production`
-- `FLASK_SECRET_KEY` (random, at least 32 characters)
 - `ADMIN_USERNAME` and `ADMIN_PASSWORD` (password at least 12 characters)
-- `DATABASE_URL` (managed PostgreSQL URL; SQLite storage on many hosts is not persistent)
 - `OPENAI_API_KEY` if AI responses are needed
 - `ASTERISK_WEBHOOK_TOKEN` if the webhook is enabled
 
 Only the landing page and health check are public. Dashboard pages, call
 records, statistics, and speech processing require administrator sign-in.
-Never publish the admin credentials or webhook token. No cloud hosting account
-or domain is configured by this repository, so a provider must be selected and
-the deployment created before a public URL exists.
+Never publish the admin credentials or webhook token. This repository change
+does not create a Render account or deploy the service; the Blueprint must be
+created in an account before a public URL exists. Review current plan pricing
+before confirming resource creation.
 
-The included Asterisk container is optional and is not started by default.
-Public telephony also needs a secured, reachable PBX and SIP provider; do not
-expose SIP/RTP ports directly without network restrictions and proper Asterisk
-credentials.
+Render is for the public web dashboard and API only. The included Asterisk
+container is optional and is not started by default; public telephony also
+needs a secured, reachable PBX and SIP provider on a host that supports SIP/RTP
+networking. The current Asterisk audio/AGI loop is not complete.
 
 ### Local Docker Compose
 

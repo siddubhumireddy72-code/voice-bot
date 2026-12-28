@@ -1,43 +1,47 @@
-version: '3.8'
-
 services:
-  # Flask Web Application
   app:
     build: .
     ports:
-      - "5000:5000"
+      - "${APP_PORT:-5000}:5000"
     environment:
-      - FLASK_ENV=production
-      - DATABASE_URL=postgresql://voicebot:password@db:5432/voicebot
-      - OPENAI_API_KEY=${OPENAI_API_KEY}
-      - ASTERISK_HOST=asterisk
-      - ASTERISK_PORT=5060
+      FLASK_ENV: ${FLASK_ENV:-development}
+      DEBUG: "false"
+      FLASK_SECRET_KEY: ${FLASK_SECRET_KEY:?Set FLASK_SECRET_KEY in .env}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:?Set ADMIN_USERNAME in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
+      DATABASE_URL: postgresql://voicebot:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/voicebot
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ASTERISK_HOST: ${ASTERISK_HOST:-localhost}
+      ASTERISK_PORT: ${ASTERISK_PORT:-5060}
+      ASTERISK_WEBHOOK_TOKEN: ${ASTERISK_WEBHOOK_TOKEN:-}
     depends_on:
-      - db
-      - asterisk
+      db:
+        condition: service_healthy
     volumes:
       - ./logs:/app/logs
       - ./recordings:/app/recordings
     networks:
       - voice-bot-network
 
-  # PostgreSQL Database
   db:
     image: postgres:13
     environment:
       POSTGRES_USER: voicebot
-      POSTGRES_PASSWORD: password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: voicebot
-    ports:
-      - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U voicebot -d voicebot"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     networks:
       - voice-bot-network
 
-  # Asterisk VOIP Server
   asterisk:
     image: asterisk:latest
+    profiles: ["telephony"]
     ports:
       - "5060:5060/udp"
       - "5060:5060/tcp"

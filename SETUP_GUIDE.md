@@ -44,7 +44,7 @@ Voice Bot is a Python-based intelligent voice assistant that:
 
 ### Step 1: Clone Repository
 ```bash
-git clone https://github.com/yourusername/voice-bot.git
+git clone https://github.com/siddubhumireddy72-code/voice-bot.git
 cd voice-bot
 ```
 
@@ -63,13 +63,12 @@ pip install -r requirements.txt
 ### Step 4: Setup Environment Variables
 ```bash
 cp .env.example .env
-# Edit .env with your settings
+# Set ADMIN_USERNAME, ADMIN_PASSWORD, and a random FLASK_SECRET_KEY.
+# Add API and telephony credentials only for features you use.
 ```
+Generate a secret with `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`.
 
-### Step 5: Initialize Database
-```bash
-python3 -c "from database.db import init_db; init_db()"
-```
+Database tables are initialized automatically when the application starts.
 
 ---
 
@@ -79,15 +78,20 @@ python3 -c "from database.db import init_db; init_db()"
 
 ```bash
 # OpenAI Configuration
-OPENAI_API_KEY=sk-your-api-key-here
+OPENAI_API_KEY=
 OPENAI_MODEL=gpt-3.5-turbo  # or gpt-4
+
+# Dashboard login
+ADMIN_USERNAME=your-admin-username
+ADMIN_PASSWORD=use-a-unique-password-at-least-12-characters
 
 # Asterisk Configuration
 ASTERISK_HOST=localhost
 ASTERISK_PORT=5060
-ASTERISK_USER=admin
-ASTERISK_PASSWORD=your-asterisk-password
+ASTERISK_USER=
+ASTERISK_PASSWORD=
 ASTERISK_CONTEXT=from-internal
+ASTERISK_WEBHOOK_TOKEN=use-a-long-random-token
 
 # Database Configuration
 DATABASE_URL=sqlite:///voice_bot.db
@@ -95,8 +99,8 @@ DATABASE_URL=sqlite:///voice_bot.db
 
 # Flask Configuration
 FLASK_ENV=development  # or production
-FLASK_SECRET_KEY=your-secret-key-here
-DEBUG=True  # Set to False in production
+FLASK_SECRET_KEY=use-a-random-secret-at-least-32-characters
+DEBUG=False
 
 # Server Configuration
 SERVER_HOST=0.0.0.0
@@ -184,30 +188,27 @@ source venv/bin/activate
 # Run application
 python3 app.py
 
-# Access dashboard at: http://localhost:5000
+# Public status page: http://localhost:5000
+# Dashboard sign-in: http://localhost:5000/login
 ```
 
-### Option 2: Using Gunicorn (Production)
+### Option 2: Using Gunicorn
 
 ```bash
-pip install gunicorn
-gunicorn -w 4 -b 0.0.0.0:5000 --timeout 120 app:app
+gunicorn -w 2 -b 0.0.0.0:${PORT:-5000} --timeout 120 app:app
 ```
 
 ### Option 3: Using Docker
 
 ```bash
-# Build Docker image
-docker build -t voice-bot .
-
-# Run with docker-compose
-docker-compose up -d
+# Configure required secrets in .env, then build and run
+docker compose up --build -d
 
 # View logs
-docker-compose logs -f app
+docker compose logs -f app
 
 # Stop services
-docker-compose down
+docker compose down
 ```
 
 ---
@@ -225,7 +226,7 @@ Response:
 }
 ```
 
-### Get All Calls
+### Get All Calls (requires administrator sign-in)
 ```
 GET /api/calls
 
@@ -245,7 +246,7 @@ Response:
 }
 ```
 
-### Get Call Details
+### Get Call Details (requires administrator sign-in)
 ```
 GET /api/calls/<id>
 
@@ -256,7 +257,7 @@ Response:
 }
 ```
 
-### Process Speech
+### Process Speech (requires administrator sign-in and a CSRF token)
 ```
 POST /api/process_speech
 
@@ -289,9 +290,10 @@ Response:
 }
 ```
 
-### Webhook: Incoming Call
+### Webhook: Incoming Call (requires a bearer token)
 ```
 POST /webhook/call
+Authorization: Bearer <ASTERISK_WEBHOOK_TOKEN>
 
 Request Body:
 {
@@ -313,43 +315,16 @@ Response:
 ## Call Flow Diagram
 
 ```
-Incoming Call
+Dashboard visitors
      |
-     v
-Asterisk Receives Call
+     +--> Public landing page and health check
      |
-     v
-Webhook Triggered → Flask App
-     |
-     v
-Answer Call & Play Greeting (TTS)
-     |
-     v
-Record User Speech
-     |
-     v
-Convert Speech to Text (Whisper API)
-     |
-     v
-Send to OpenAI (GPT-3.5/4)
-     |
-     v
-Get Bot Response
-     |
-     v
-Convert Response to Speech (gTTS)
-     |
-     v
-Play Response to User
-     |
-     v
-Wait for User Input (or End Call)
-     |
-     v
-Save Call Log to Database
-     |
-     v
-End Call
+     +--> Administrator sign-in
+              |
+              +--> Private dashboard, call logs, statistics, speech API
+
+Asterisk can call the authenticated webhook, but the audio/AGI call loop is
+not implemented end to end yet.
 ```
 
 ---
@@ -472,9 +447,9 @@ tail -f logs/error.log
 
 3. **API Security**
    - Use HTTPS in production
-   - Implement authentication
-   - Rate limiting
-   - Input validation
+   - Keep admin credentials and the Asterisk webhook token private
+   - Restrict Asterisk/SIP access at the firewall
+   - Apply rate limiting at the hosting provider or reverse proxy
 
 4. **Asterisk Security**
    - Change default credentials
@@ -496,9 +471,9 @@ tail -f logs/error.log
 ## Support & Community
 
 - 📧 Email: support@voicebot.local
-- 🐛 GitHub Issues: https://github.com/yourusername/voice-bot/issues
-- 💬 Discussions: https://github.com/yourusername/voice-bot/discussions
-- 📖 Wiki: https://github.com/yourusername/voice-bot/wiki
+- 🐛 GitHub Issues: https://github.com/siddubhumireddy72-code/voice-bot/issues
+- 💬 Discussions: https://github.com/siddubhumireddy72-code/voice-bot/discussions
+- 📖 Wiki: https://github.com/siddubhumireddy72-code/voice-bot/wiki
 
 ---
 

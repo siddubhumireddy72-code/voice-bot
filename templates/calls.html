@@ -100,27 +100,39 @@
             .then(data => {
                 if (data.status === 'success') {
                     const table = document.getElementById('calls-table-body');
-                    table.innerHTML = '';
+                    table.replaceChildren();
                     data.calls.forEach(call => {
-                        const statusBadge = `<span class="badge bg-${call.status === 'answered' ? 'success' : call.status === 'missed' ? 'danger' : 'warning'}">${call.status}</span>`;
-                        const row = `
-                            <tr>
-                                <td>${call.id}</td>
-                                <td>${call.caller_number}</td>
-                                <td>${call.receiver_number || 'N/A'}</td>
-                                <td>${call.duration}s</td>
-                                <td>${statusBadge}</td>
-                                <td>${call.call_type}</td>
-                                <td>${new Date(call.started_at).toLocaleString()}</td>
-                                <td>
-                                    <button class="btn btn-sm btn-info" onclick="viewCall(${call.id})">View</button>
-                                </td>
-                            </tr>
-                        `;
-                        table.innerHTML += row;
+                        const row = document.createElement('tr');
+                        [call.id, call.caller_number, call.receiver_number || 'N/A', `${call.duration}s`]
+                            .forEach(value => appendCell(row, value));
+
+                        const statusCell = document.createElement('td');
+                        const badge = document.createElement('span');
+                        badge.className = `badge bg-${call.status === 'answered' ? 'success' : call.status === 'missed' ? 'danger' : 'warning'}`;
+                        badge.textContent = call.status ?? '';
+                        statusCell.appendChild(badge);
+                        row.appendChild(statusCell);
+
+                        [call.call_type, call.started_at ? new Date(call.started_at).toLocaleString() : '']
+                            .forEach(value => appendCell(row, value));
+                        const actionCell = document.createElement('td');
+                        const button = document.createElement('button');
+                        button.type = 'button';
+                        button.className = 'btn btn-sm btn-info';
+                        button.textContent = 'View';
+                        button.addEventListener('click', () => viewCall(call.id));
+                        actionCell.appendChild(button);
+                        row.appendChild(actionCell);
+                        table.appendChild(row);
                     });
                 }
             });
+    }
+
+    function appendCell(row, value) {
+        const cell = document.createElement('td');
+        cell.textContent = value ?? '';
+        row.appendChild(cell);
     }
 
     function viewCall(callId) {
@@ -129,32 +141,49 @@
             .then(data => {
                 if (data.status === 'success') {
                     const call = data.call;
-                    const html = `
-                        <div class="row">
-                            <div class="col-md-6">
-                                <p><strong>Caller:</strong> ${call.caller_number}</p>
-                                <p><strong>Receiver:</strong> ${call.receiver_number || 'N/A'}</p>
-                                <p><strong>Duration:</strong> ${call.duration}s</p>
-                                <p><strong>Status:</strong> <span class="badge bg-${call.status === 'answered' ? 'success' : 'danger'}">${call.status}</span></p>
-                            </div>
-                            <div class="col-md-6">
-                                <p><strong>Type:</strong> ${call.call_type}</p>
-                                <p><strong>Started:</strong> ${new Date(call.started_at).toLocaleString()}</p>
-                                <p><strong>Ended:</strong> ${call.ended_at ? new Date(call.ended_at).toLocaleString() : 'N/A'}</p>
-                                <p><strong>Created:</strong> ${new Date(call.created_at).toLocaleString()}</p>
-                            </div>
-                        </div>
-                        <hr>
-                        <h6>Transcript</h6>
-                        <p>${call.transcript || 'No transcript available'}</p>
-                        <hr>
-                        <h6>Bot Response</h6>
-                        <p>${call.bot_response || 'No response recorded'}</p>
-                    `;
-                    document.getElementById('call-details-body').innerHTML = html;
+                    const body = document.getElementById('call-details-body');
+                    body.replaceChildren();
+                    const details = document.createElement('div');
+                    details.className = 'row';
+                    const left = document.createElement('div');
+                    left.className = 'col-md-6';
+                    const right = document.createElement('div');
+                    right.className = 'col-md-6';
+                    [
+                        ['Caller', call.caller_number],
+                        ['Receiver', call.receiver_number || 'N/A'],
+                        ['Duration', `${call.duration}s`],
+                        ['Status', call.status]
+                    ].forEach(([label, value]) => appendDetail(left, label, value));
+                    [
+                        ['Type', call.call_type],
+                        ['Started', call.started_at ? new Date(call.started_at).toLocaleString() : 'N/A'],
+                        ['Ended', call.ended_at ? new Date(call.ended_at).toLocaleString() : 'N/A'],
+                        ['Created', call.created_at ? new Date(call.created_at).toLocaleString() : 'N/A']
+                    ].forEach(([label, value]) => appendDetail(right, label, value));
+                    details.append(left, right);
+                    body.appendChild(details);
+                    appendTextSection(body, 'Transcript', call.transcript || 'No transcript available');
+                    appendTextSection(body, 'Bot Response', call.bot_response || 'No response recorded');
                     new bootstrap.Modal(document.getElementById('callModal')).show();
                 }
             });
+    }
+
+    function appendDetail(container, label, value) {
+        const paragraph = document.createElement('p');
+        const strong = document.createElement('strong');
+        strong.textContent = `${label}: `;
+        paragraph.append(strong, document.createTextNode(value ?? ''));
+        container.appendChild(paragraph);
+    }
+
+    function appendTextSection(container, title, value) {
+        const heading = document.createElement('h6');
+        heading.textContent = title;
+        const text = document.createElement('p');
+        text.textContent = value;
+        container.append(heading, text);
     }
 
     function filterCalls() {

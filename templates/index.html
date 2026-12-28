@@ -115,24 +115,35 @@
             }
         });
 
-    // Load recent calls
+    // Load recent calls without interpreting caller-controlled values as HTML.
     fetch('/api/calls')
         .then(response => response.json())
         .then(data => {
             if (data.status === 'success') {
                 const table = document.getElementById('recent-calls-table');
-                table.innerHTML = '';
+                table.replaceChildren();
                 data.calls.slice(0, 10).forEach(call => {
-                    const row = `
-                        <tr>
-                            <td>${call.caller_number}</td>
-                            <td>${call.duration}s</td>
-                            <td><span class="badge bg-${call.status === 'answered' ? 'success' : 'danger'}">${call.status}</span></td>
-                            <td>${new Date(call.created_at).toLocaleString()}</td>
-                            <td><a href="/api/calls/${call.id}" class="btn btn-sm btn-primary">View</a></td>
-                        </tr>
-                    `;
-                    table.innerHTML += row;
+                    const row = document.createElement('tr');
+                    [call.caller_number, `${call.duration}s`, call.status,
+                        new Date(call.created_at).toLocaleString()].forEach(value => {
+                        const cell = document.createElement('td');
+                        cell.textContent = value ?? '';
+                        row.appendChild(cell);
+                    });
+                    const status = row.children[2];
+                    const badge = document.createElement('span');
+                    badge.className = `badge bg-${call.status === 'answered' ? 'success' : 'danger'}`;
+                    badge.textContent = call.status ?? '';
+                    status.replaceChildren(badge);
+
+                    const actionCell = document.createElement('td');
+                    const link = document.createElement('a');
+                    link.href = `/api/calls/${encodeURIComponent(call.id)}`;
+                    link.className = 'btn btn-sm btn-primary';
+                    link.textContent = 'View';
+                    actionCell.appendChild(link);
+                    row.appendChild(actionCell);
+                    table.appendChild(row);
                 });
             }
         });

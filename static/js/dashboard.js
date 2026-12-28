@@ -5,8 +5,11 @@ const API_BASE = '/api';
 // Dashboard initialization
 document.addEventListener('DOMContentLoaded', function() {
     console.log('Voice Bot Dashboard initialized');
-    initializeCharts();
-    loadDashboardData();
+    if (document.getElementById('total-calls')) {
+        initializeCharts();
+        loadDashboardData();
+        setInterval(loadDashboardData, 30000);
+    }
 });
 
 // Initialize charts
@@ -91,9 +94,6 @@ function updateStatistics(stats) {
     console.log('Updating statistics:', stats);
     // Update UI with stats
 }
-
-// Auto-refresh dashboard
-setInterval(loadDashboardData, 30000); // Refresh every 30 seconds
 
 // Format date
 function formatDate(dateString) {

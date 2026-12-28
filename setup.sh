@@ -23,9 +23,6 @@ echo "📥 Installing dependencies..."
 pip install --upgrade pip
 pip install -r requirements.txt
 
-echo "🗄️  Setting up database..."
-python3 -c "from database.db import init_db; init_db()"
-
 echo "📝 Creating .env file..."
 if [ ! -f .env ]; then
     cp .env.example .env
@@ -35,7 +32,8 @@ fi
 echo "✅ Setup complete!"
 echo ""
 echo "📋 Next steps:"
-echo "1. Edit .env with your OpenAI API key and Asterisk settings"
-echo "2. Run: python3 app.py"
-echo "3. Access dashboard at: http://localhost:5000"
+echo "1. Edit .env and set ADMIN_USERNAME, ADMIN_PASSWORD, and FLASK_SECRET_KEY"
+echo "2. Add OPENAI_API_KEY and telephony settings if you plan to use them"
+echo "3. Run: python3 app.py (the database tables are initialized at startup)"
+echo "4. Sign in at: http://localhost:5000/login"
 echo ""

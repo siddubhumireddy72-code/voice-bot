@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+
+{% block title %}Voice Bot{% endblock %}
+
+{% block content %}
+<main class="row justify-content-center py-5">
+    <div class="col-lg-8 text-center">
+        <h1>Voice Bot</h1>
+        <p class="lead">An AI-powered voice assistant for your phone system.</p>
+        <p>The service is online. Sign in to access private call records and dashboard tools.</p>
+        <a class="btn btn-primary btn-lg" href="{{ url_for('login') }}">Administrator sign in</a>
+    </div>
+</main>
+{% endblock %}

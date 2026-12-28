@@ -1,19 +1,41 @@
 """Main Flask Application for Voice Bot"""
+import hmac
+import logging
 import os
-from flask import Flask, render_template, jsonify, request
-from flask_sqlalchemy import SQLAlchemy
-from flask_cors import CORS
+from functools import wraps
+from secrets import token_urlsafe
+from urllib.parse import urlsplit
+
+from flask import Flask, abort, flash, jsonify, redirect, render_template, request, session, url_for
+
 from config import config
 from database.db import init_db
-import logging
+from database.models import db
 
 # Initialize Flask app
 app = Flask(__name__)
-app.config.from_object(config[os.getenv('FLASK_ENV', 'development')])
+config_name = os.getenv('FLASK_ENV', 'development')
+if config_name not in config:
+    raise RuntimeError(f"Unsupported FLASK_ENV: {config_name}")
+app.config.from_object(config[config_name])
+
+if not app.config['TESTING']:
+    missing_settings = [
+        setting for setting in ('SECRET_KEY', 'ADMIN_USERNAME', 'ADMIN_PASSWORD')
+        if not app.config.get(setting)
+    ]
+    if missing_settings:
+        raise RuntimeError(
+            'Set the following required environment variables before starting: '
+            + ', '.join(missing_settings)
+        )
+    if len(app.config['SECRET_KEY']) < 32:
+        raise RuntimeError('FLASK_SECRET_KEY must be at least 32 characters long')
+    if len(app.config['ADMIN_PASSWORD']) < 12:
+        raise RuntimeError('ADMIN_PASSWORD must be at least 12 characters long')
 
 # Initialize extensions
-db = SQLAlchemy(app)
-CORS(app)
+db.init_app(app)
 
 # Configure logging
 logging.basicConfig(
@@ -27,27 +49,131 @@ with app.app_context():
     init_db()
 
 
+def _csrf_token():
+    if '_csrf_token' not in session:
+        session['_csrf_token'] = token_urlsafe(32)
+    return session['_csrf_token']
+
+
+def _valid_csrf_token():
+    supplied = request.form.get('csrf_token') or request.headers.get('X-CSRF-Token')
+    expected = session.get('_csrf_token', '')
+    return bool(
+        supplied
+        and expected
+        and hmac.compare_digest(supplied.encode('utf-8'), expected.encode('utf-8'))
+    )
+
+
+def login_required(view):
+    """Protect dashboard and private API routes with the admin session."""
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not session.get('authenticated'):
+            if request.path.startswith('/api/'):
+                return jsonify({'status': 'error', 'message': 'Authentication required'}), 401
+            return redirect(url_for('login', next=request.path))
+        return view(*args, **kwargs)
+    return wrapped
+
+
+@app.context_processor
+def inject_template_helpers():
+    return {'csrf_token': _csrf_token}
+
+
+@app.before_request
+def protect_state_changing_requests():
+    if request.method in {'POST', 'PUT', 'PATCH', 'DELETE'}:
+        if request.endpoint == 'process_speech' and not session.get('authenticated'):
+            return None
+        if request.endpoint in {'login', 'logout', 'process_speech'} and not _valid_csrf_token():
+            if request.endpoint == 'process_speech':
+                return jsonify({'status': 'error', 'message': 'Invalid CSRF token'}), 400
+            abort(400, description='Invalid CSRF token')
+
+
+@app.after_request
+def set_security_headers(response):
+    response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+    response.headers.setdefault('X-Frame-Options', 'DENY')
+    response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
+    response.headers.setdefault('Cache-Control', 'no-store')
+    if request.is_secure:
+        response.headers.setdefault('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+    return response
+
+
 @app.route('/')
 def index():
-    """Dashboard home page"""
-    return render_template('index.html')
+    """Public landing page."""
+    return render_template('landing.html')
+
+
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    """Authenticate the dashboard administrator."""
+    if app.config['TESTING'] is False and not (
+        app.config.get('ADMIN_USERNAME') and app.config.get('ADMIN_PASSWORD')
+    ):
+        abort(503)
+
+    if request.method == 'POST':
+        username = request.form.get('username', '')
+        password = request.form.get('password', '')
+        valid_username = hmac.compare_digest(
+            username.encode('utf-8'), app.config['ADMIN_USERNAME'].encode('utf-8')
+        )
+        valid_password = hmac.compare_digest(
+            password.encode('utf-8'), app.config['ADMIN_PASSWORD'].encode('utf-8')
+        )
+        if valid_username and valid_password:
+            session.clear()
+            session['authenticated'] = True
+            session.permanent = True
+            _csrf_token()
+            next_url = request.form.get('next', '')
+            parsed_next = urlsplit(next_url)
+            if (
+                not parsed_next.scheme
+                and not parsed_next.netloc
+                and parsed_next.path.startswith('/')
+                and not parsed_next.path.startswith('//')
+                and '\\' not in parsed_next.path
+            ):
+                return redirect(next_url)
+            return redirect(url_for('dashboard'))
+        flash('Invalid username or password.', 'danger')
+
+    return render_template('login.html', next=request.args.get('next', ''))
+
+
+@app.route('/logout', methods=['POST'])
+@login_required
+def logout():
+    """End the current administrator session."""
+    session.clear()
+    return redirect(url_for('index'))
 
 
 @app.route('/dashboard')
+@login_required
 def dashboard():
-    """Dashboard page"""
-    return render_template('dashboard.html')
+    """Private dashboard page."""
+    return render_template('index.html')
 
 
 @app.route('/calls')
+@login_required
 def calls():
-    """Call logs page"""
+    """Private call logs page."""
     return render_template('calls.html')
 
 
 @app.route('/settings')
+@login_required
 def settings():
-    """Settings page"""
+    """Private settings page."""
     return render_template('settings.html')
 
 
@@ -62,6 +188,7 @@ def health():
 
 
 @app.route('/api/calls', methods=['GET'])
+@login_required
 def get_calls():
     """Get all calls"""
     from database.models import Call
@@ -80,6 +207,7 @@ def get_calls():
 
 
 @app.route('/api/calls/<int:call_id>', methods=['GET'])
+@login_required
 def get_call(call_id):
     """Get specific call details"""
     from database.models import Call
@@ -105,9 +233,19 @@ def get_call(call_id):
 @app.route('/webhook/call', methods=['POST'])
 def incoming_call():
     """Webhook for incoming calls from Asterisk"""
+    webhook_token = app.config.get('ASTERISK_WEBHOOK_TOKEN')
+    if not webhook_token:
+        return jsonify({'status': 'error', 'message': 'Webhook is not configured'}), 503
+    supplied_token = request.headers.get('Authorization', '')
+    expected_token = f'Bearer {webhook_token}'
+    if not hmac.compare_digest(supplied_token.encode('utf-8'), expected_token.encode('utf-8')):
+        return jsonify({'status': 'error', 'message': 'Unauthorized'}), 401
+
     try:
-        data = request.get_json()
-        logger.info(f"Incoming call received: {data}")
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'status': 'error', 'message': 'A JSON object is required'}), 400
+        logger.info("Incoming call webhook received")
         
         from call_handler.call_manager import CallManager
         call_manager = CallManager()
@@ -118,27 +256,32 @@ def incoming_call():
             'message': 'Call received and processing',
             'result': result
         }), 200
-    except Exception as e:
-        logger.error(f"Error handling incoming call: {str(e)}")
+    except Exception:
+        logger.exception("Error handling incoming call")
         return jsonify({
             'status': 'error',
-            'message': str(e)
+            'message': 'Unable to process incoming call'
         }), 500
 
 
 @app.route('/api/process_speech', methods=['POST'])
+@login_required
 def process_speech():
     """Process speech input"""
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'status': 'error', 'message': 'A JSON object is required'}), 400
         user_input = data.get('text')
         call_id = data.get('call_id')
         
-        if not user_input:
+        if not isinstance(user_input, str) or not user_input.strip():
             return jsonify({
                 'status': 'error',
-                'message': 'No text provided'
+                'message': 'Non-empty text is required'
             }), 400
+        if len(user_input) > 4000:
+            return jsonify({'status': 'error', 'message': 'Text must be 4000 characters or fewer'}), 413
         
         from ai_engine.openai_client import OpenAIClient
         ai_client = OpenAIClient()
@@ -149,15 +292,16 @@ def process_speech():
             'response': response,
             'call_id': call_id
         }), 200
-    except Exception as e:
-        logger.error(f"Error processing speech: {str(e)}")
+    except Exception:
+        logger.exception("Error processing speech")
         return jsonify({
             'status': 'error',
-            'message': str(e)
-        }), 500
+            'message': 'Unable to process speech'
+        }), 502
 
 
 @app.route('/api/stats', methods=['GET'])
+@login_required
 def get_stats():
     """Get call statistics"""
     from database.models import Call

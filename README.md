@@ -4,13 +4,14 @@ A voice bot project that handles incoming calls, converts speech to text, proces
 
 ## Features
 
-- 🎙️ Free VOIP using Asterisk
-- 🤖 OpenAI GPT integration for intelligent responses
-- 🔊 Speech-to-Text (OpenAI Whisper)
-- 📢 Text-to-Speech synthesis
-- 📊 Web Dashboard to monitor calls
-- 📝 Call logs and transcript storage
-- 🔄 Real-time call handling
+- 🤖 OpenAI-powered text responses
+- 🔊 Speech-to-Text and Text-to-Speech components
+- 🔐 Administrator-authenticated dashboard and call data
+- 📝 Call log and transcript storage
+- ☁️ Docker-based deployment for public cloud web services
+
+The Asterisk audio/AGI call loop is not implemented end to end yet; see
+[Call Flow](#call-flow) before using this for real phone traffic.
 
 ## Tech Stack
 
@@ -35,12 +36,10 @@ voice-bot/
 │   ├── __init__.py
 │   ├── asterisk_handler.py   # Asterisk integration
 │   ├── call_manager.py       # Call state management
-│   └── webhook.py            # Webhook handlers
 │
 ├── ai_engine/                # AI & NLU
 │   ├── __init__.py
 │   ├── openai_client.py      # OpenAI integration
-│   └── conversation.py       # Conversation logic
 │
 ├── speech/                   # Speech processing
 │   ├── __init__.py
@@ -52,16 +51,8 @@ voice-bot/
 │   ├── models.py             # SQLAlchemy models
 │   └── db.py                 # DB initialization
 │
-├── dashboard/                # Web Dashboard
-│   ├── templates/
-│   │   ├── base.html
-│   │   ├── index.html
-│   │   ├── dashboard.html
-│   │   ├── calls.html
-│   │   └── settings.html
-│   └── static/
-│       ├── css/style.css
-│       └── js/dashboard.js
+├── templates/                 # Public landing page and private dashboard
+├── static/                    # Dashboard assets
 │
 └── logs/                     # Application logs
 ```
@@ -78,7 +69,7 @@ voice-bot/
 
 1. **Clone Repository**
 ```bash
-git clone https://github.com/yourusername/voice-bot.git
+git clone https://github.com/siddubhumireddy72-code/voice-bot.git
 cd voice-bot
 ```
 
@@ -96,58 +87,50 @@ pip install -r requirements.txt
 4. **Setup Environment**
 ```bash
 cp .env.example .env
-# Edit .env with your OpenAI API key and Asterisk config
+# Set ADMIN_USERNAME, ADMIN_PASSWORD, and a random FLASK_SECRET_KEY.
+# Add API and telephony credentials only if you use those features.
 ```
+Generate a session secret with
+`python -c "import secrets; print(secrets.token_urlsafe(48))"`.
 
-5. **Initialize Database**
-```bash
-python -c "from database.db import init_db; init_db()"
-```
-
-6. **Run Application**
+5. **Run Application**
 ```bash
 python app.py
 ```
 
-Access dashboard: `http://localhost:5000`
+Open `http://localhost:5000` for the public status page, then sign in at
+`/login` to access the protected dashboard and call data. Database tables are
+initialized automatically.
 
 ## Configuration
 
-Edit `.env` file:
+Edit `.env` file. Do not commit real values:
 ```
 OPENAI_API_KEY=your_key_here
-ASTERISK_HOST=localhost
-ASTERISK_PORT=5060
-ASTERISK_USER=admin
-ASTERISK_PASSWORD=password
 DATABASE_URL=sqlite:///voice_bot.db
-FLASK_SECRET_KEY=your_secret_key
+ADMIN_USERNAME=your_admin_name
+ADMIN_PASSWORD=use-a-unique-password-at-least-12-characters
+FLASK_SECRET_KEY=use-a-random-secret-at-least-32-characters
+ASTERISK_WEBHOOK_TOKEN=optional-long-random-token
 ```
 
 ## Call Flow
 
-1. Incoming Call → Asterisk receives
-2. Webhook Trigger → Flask app receives event
-3. Initial Greeting → TTS plays welcome
-4. Voice Recording → User speaks
-5. Speech-to-Text → Convert speech to text
-6. OpenAI Processing → Get bot response
-7. Text-to-Speech → Convert to audio
-8. Play Response → User hears response
-9. Loop or End → Continue or hang up
-10. Log Call → Save to database
+The repository provides Flask endpoints and a call dashboard. It does not yet
+implement the full Asterisk audio/AGI call loop; real phone service requires a
+separately configured PBX, SIP provider, and completed call-control integration.
 
 ## API Endpoints
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/health` | Health check |
-| POST | `/webhook/call` | Incoming call webhook |
-| POST | `/api/process_speech` | Process speech input |
-| GET | `/api/calls` | Get all calls |
-| GET | `/api/calls/<id>` | Get call details |
-| GET | `/api/stats` | Get statistics |
-| GET | `/dashboard` | View dashboard |
+| GET | `/api/health` | Public health check |
+| POST | `/webhook/call` | Asterisk webhook; requires `Authorization: Bearer <ASTERISK_WEBHOOK_TOKEN>` |
+| POST | `/api/process_speech` | Authenticated speech processing |
+| GET | `/api/calls` | Authenticated call records |
+| GET | `/api/calls/<id>` | Authenticated call details |
+| GET | `/api/stats` | Authenticated statistics |
+| GET | `/dashboard` | Authenticated dashboard |
 
 ## Asterisk Setup
 
@@ -170,16 +153,51 @@ sudo asterisk -rvv
 
 ## Deployment
 
-### Docker
+### Public internet deployment
+
+Render is the recommended first deployment target because it can build the
+included Dockerfile, provide HTTPS, and provision PostgreSQL from the included
+`render.yaml`. In Render, create a Blueprint from this GitHub repository, review
+the service/database plan and pricing, then enter the requested credentials.
+After the first deploy, Render provides a public `onrender.com` URL; configure
+a custom domain in Render if desired. The health-check path is `/api/health`.
+
+The blueprint generates `FLASK_SECRET_KEY` and prompts for these secrets:
+
+- `ADMIN_USERNAME` and `ADMIN_PASSWORD` (password at least 12 characters)
+- `OPENAI_API_KEY` if AI responses are needed
+- `ASTERISK_WEBHOOK_TOKEN` if the webhook is enabled
+
+Only the landing page and health check are public. Dashboard pages, call
+records, statistics, and speech processing require administrator sign-in.
+Never publish the admin credentials or webhook token. This repository change
+does not create a Render account or deploy the service; the Blueprint must be
+created in an account before a public URL exists. Review current plan pricing
+before confirming resource creation.
+
+Render is for the public web dashboard and API only. The included Asterisk
+container is optional and is not started by default; public telephony also
+needs a secured, reachable PBX and SIP provider on a host that supports SIP/RTP
+networking. The current Asterisk audio/AGI loop is not complete.
+
+### Local Docker Compose
+
+Copy `.env.example` to `.env` and set the required admin credentials, Flask
+secret, and a URL-safe `POSTGRES_PASSWORD`, then run:
+
 ```bash
-docker-compose up -d
+docker compose up --build -d
 ```
 
-### Manual
-```bash
-pip install gunicorn
-gunicorn -w 4 -b 0.0.0.0:5000 app:app
-```
+Open `http://localhost:5000/login`. To explicitly start the optional Asterisk
+container, use `docker compose --profile telephony up --build -d`; configure
+and secure its credentials, firewall, and network exposure before connecting
+it to a public SIP network.
+
+For local development, the included setup script creates a virtual environment.
+Set the required auth values in `.env` before starting `python app.py`.
+For internet-facing Docker Compose deployments, set `FLASK_ENV=production` and
+put the service behind an HTTPS reverse proxy.
 
 ## Contributing
 
